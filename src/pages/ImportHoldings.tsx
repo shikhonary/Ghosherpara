@@ -21,6 +21,14 @@ import * as XLSX from "xlsx";
 const normalizeHeader = (value: string) =>
   value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 
+const parseTax = (val: unknown) => {
+  if (typeof val === "number") return val;
+  if (!val) return 0;
+  const str = String(val).replace(/[০-৯]/g, (d) => "0123456789"["০১২৩৪৫৬৭৮৯".indexOf(d)]);
+  const match = str.replace(/,/g, "").match(/\d+(\.\d+)?/);
+  return match ? Number(match[0]) : 0;
+};
+
 const HEADER_MAP: Record<string, string> = {
   [normalizeHeader("নাম")]: "name",
   [normalizeHeader("পিতা/স্বামীর নাম")]: "guardian_name",
@@ -88,7 +96,7 @@ const ImportHoldings = () => {
           for (const [header, value] of entries) {
             const field = HEADER_MAP[normalizeHeader(String(header))];
             if (field) {
-              result[field] = field === "tax" ? Number(value) || 0 : String(value ?? "").trim();
+              result[field] = field === "tax" ? parseTax(value) : String(value ?? "").trim();
             }
           }
 
@@ -96,7 +104,7 @@ const ImportHoldings = () => {
           POSITIONAL_FIELDS.forEach((field, index) => {
             const current = result[field];
             if ((current === undefined || current === "") && index < values.length && values[index] != null) {
-              result[field] = field === "tax" ? Number(values[index]) || 0 : String(values[index]).trim();
+              result[field] = field === "tax" ? parseTax(values[index]) : String(values[index]).trim();
             }
           });
 
@@ -130,14 +138,23 @@ const ImportHoldings = () => {
       try {
         const jsonData = JSON.parse(e.target?.result as string);
         const arr = Array.isArray(jsonData) ? jsonData : [jsonData];
-        const mapped: HoldingRow[] = arr.map((row: Record<string, unknown>) => ({
-          name: String(row.name ?? ""),
-          guardian_name: String(row.guardian_name ?? ""),
-          holding_no: String(row.holding_no ?? ""),
-          ward_no: String(row.ward_no ?? ""),
-          village: String(row.village ?? ""),
-          tax: Number(row.tax ?? 0),
-        }));
+        const mapped: HoldingRow[] = arr.map((row: Record<string, unknown>) => {
+          const result: Record<string, unknown> = {};
+          for (const [header, value] of Object.entries(row)) {
+            const field = HEADER_MAP[normalizeHeader(String(header))];
+            if (field) {
+              result[field] = field === "tax" ? parseTax(value) : String(value ?? "").trim();
+            }
+          }
+          return {
+            name: String(result.name ?? row.name ?? ""),
+            guardian_name: String(result.guardian_name ?? row.guardian_name ?? ""),
+            holding_no: String(result.holding_no ?? row.holding_no ?? ""),
+            ward_no: String(result.ward_no ?? row.ward_no ?? ""),
+            village: String(result.village ?? row.village ?? ""),
+            tax: parseTax(result.tax ?? row.tax ?? 0),
+          };
+        });
         const valid = mapped.filter((r) => r.name && r.holding_no);
         if (!valid.length) {
           toast({ title: "ত্রুটি", description: "সঠিক ডেটা পাওয়া যায়নি। JSON ফরম্যাট চেক করুন।", variant: "destructive" });

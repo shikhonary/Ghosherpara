@@ -42,6 +42,7 @@ const HoldingList = () => {
   const [perPage, setPerPage] = useState(10);
   const [filterOpen, setFilterOpen] = useState(false);
   const [deleteItem, setDeleteItem] = useState<HoldingCard | null>(null);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const { downloadAll, downloading: downloadingAll, progress: downloadProgress } = useDownloadAllCards();
 
   const { data: holdings, isLoading } = useQuery({
@@ -69,6 +70,19 @@ const HoldingList = () => {
     onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
   });
 
+  const deleteAllMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.from("holding_cards").delete().neq("id", "00000000-0000-0000-0000-000000000000");
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["holdings"] });
+      toast({ title: "Deleted", description: "All holding cards removed." });
+      setDeleteAllOpen(false);
+    },
+    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
+
 
   const activeFilterCount = [search, villageFilter, wardFilter !== "all" ? wardFilter : "", holdingFilter !== "all" ? holdingFilter : ""].filter(Boolean).length;
   const clearFilters = () => { setSearch(""); setVillageFilter(""); setWardFilter("all"); setHoldingFilter("all"); setPage(1); };
@@ -83,11 +97,11 @@ const HoldingList = () => {
       const matchHolding = holdingFilter === "all" || h.holding_no === holdingFilter;
       return matchSearch && matchWard && matchVillage && matchHolding;
     });
-  }, [holdings, search, wardFilter, villageFilter, holdingFilter]);
+  }, [holdings, search, wardFilter, villageFilter, holdingFilter, perPage]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safeePage = Math.min(page, totalPages);
-  const paginated = useMemo(() => filtered.slice((safeePage - 1) * perPage, safeePage * perPage), [filtered, safeePage]);
+  const paginated = useMemo(() => filtered.slice((safeePage - 1) * perPage, safeePage * perPage), [filtered, safeePage, perPage]);
 
   const totalTax = useMemo(() => filtered.reduce((s, h) => s + Number(h.tax), 0), [filtered]);
   const uniqueVillages = useMemo(() => new Set(filtered.map((h) => h.village)).size, [filtered]);
@@ -126,6 +140,9 @@ const HoldingList = () => {
                 <Download className="mr-2 h-4 w-4" /> সব ডাউনলোড
               </>
             )}
+          </Button>
+          <Button variant="destructive" onClick={() => setDeleteAllOpen(true)} disabled={!holdings?.length || deleteAllMutation.isPending}>
+            <Trash2 className="mr-2 h-4 w-4" /> সব মুছুন
           </Button>
           <Button variant="outline" asChild>
             <Link to="/holdings/import"><FileUp className="mr-2 h-4 w-4" /> ইম্পোর্ট</Link>
@@ -463,6 +480,34 @@ const HoldingList = () => {
             >
               {deleteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               মুছুন
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete All Confirmation Dialog */}
+      <Dialog open={deleteAllOpen} onOpenChange={setDeleteAllOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-center sm:text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+              <Trash2 className="h-6 w-6 text-destructive" />
+            </div>
+            <DialogTitle className="text-lg">সব হোল্ডিং কার্ড মুছুন</DialogTitle>
+            <DialogDescription className="pt-1">
+              আপনি কি নিশ্চিত যে সমস্ত হোল্ডিং কার্ড মুছতে চান? এই কাজটি পূর্বাবস্থায় ফেরানো যাবে না।
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setDeleteAllOpen(false)}>
+              বাতিল
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteAllMutation.mutate()}
+              disabled={deleteAllMutation.isPending}
+            >
+              {deleteAllMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              সব মুছুন
             </Button>
           </DialogFooter>
         </DialogContent>
